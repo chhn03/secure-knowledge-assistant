@@ -1,0 +1,96 @@
+﻿
+services:
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+
+  ollama-init:
+    image: ollama/ollama:latest
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until ollama list >/dev/null 2>&1; do
+          echo "Waiting for Ollama..."
+          sleep 3
+        done
+        ollama pull qwen3:4b
+        ollama pull nomic-embed-text
+    restart: "no"
+
+  ingest-api:
+    build: .
+    image: secure-knowledge-assistant:latest
+    env_file: .env
+    environment:
+      PYTHON_DOTENV_DISABLED: "1"
+      OLLAMA_HOST: http://ollama:11434
+    volumes:
+      - api_chroma_data:/app/chroma_db
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+    command: ["python", "scripts/docker_ingest.py"]
+    restart: "no"
+
+  ingest-mcp:
+    image: secure-knowledge-assistant:latest
+    env_file: .env
+    environment:
+      PYTHON_DOTENV_DISABLED: "1"
+      OLLAMA_HOST: http://ollama:11434
+    volumes:
+      - mcp_chroma_data:/app/chroma_db
+    depends_on:
+      ollama-init:
+        condition: service_completed_successfully
+    command: ["python", "scripts/docker_ingest.py"]
+    restart: "no"
+
+  api:
+    image: secure-knowledge-assistant:latest
+    env_file: .env
+    environment:
+      PYTHON_DOTENV_DISABLED: "1"
+      OLLAMA_HOST: http://ollama:11434
+    ports:
+      - "8000:8000"
+    volumes:
+      - api_chroma_data:/app/chroma_db
+      - api_logs:/app/logs
+    depends_on:
+      ingest-api:
+        condition: service_completed_successfully
+    command: ["uvicorn", "src.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    restart: unless-stopped
+
+  mcp:
+    image: secure-knowledge-assistant:latest
+    env_file: .env
+    environment:
+      PYTHON_DOTENV_DISABLED: "1"
+      OLLAMA_HOST: http://ollama:11434
+    ports:
+      - "8001:8001"
+    volumes:
+      - mcp_chroma_data:/app/chroma_db
+      - mcp_logs:/app/logs
+    depends_on:
+      ingest-mcp:
+        condition: service_completed_successfully
+    command: ["uvicorn", "src.mcp.server:app", "--host", "0.0.0.0", "--port", "8001"]
+    restart: unless-stopped
+
+volumes:
+  ollama_data:
+  api_chroma_data:
+  mcp_chroma_data:
+  api_logs:
+  mcp_logs:
