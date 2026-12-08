@@ -21,7 +21,7 @@ services:
           echo "Waiting for Ollama..."
           sleep 3
         done
-        ollama pull qwen3:4b
+        ollama pull qwen3:1.7b
         ollama pull nomic-embed-text
     restart: "no"
 
